@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>提灯小狐</title>
+<meta name="claude:search" content="平涂画风的 2D 网页平台闯关游戏。玩家操控一只提着双色灯笼、戴围巾的小狐狸，在晨间森林里奔跑、跳跃，切换蓝橙灯光让同色平台变实，点亮路灯存档并收集萤火虫。A flat-colour 2D platformer with colour-switching puzzles.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="游戏画面"></canvas>
+
+<div id="hud" hidden>
+  <div id="flies" aria-live="polite"></div>
+  <div class="tools">
+    <button id="retry" type="button">回到路灯</button>
+    <button id="sound" type="button" aria-pressed="true">声音：开</button>
+  </div>
+</div>
+
+<div id="touch" hidden>
+  <div><button id="t-left" type="button" aria-label="向左">←</button><button id="t-right" type="button" aria-label="向右">→</button></div>
+  <div><button id="t-switch" type="button">换色</button><button id="t-jump" type="button">跳</button></div>
+</div>
+
+<main id="title" class="screen">
+  <div class="panel">
+    <h1>提灯小狐</h1>
+    <p>森林的灯熄灭了。提着灯笼，把它们一盏盏点亮。</p>
+    <dl class="keys" id="keys-board">
+      <div><dt><kbd>A</kbd><kbd>D</kbd> 或 <kbd>←</kbd><kbd>→</kbd></dt><dd>移动</dd></div>
+      <div><dt><kbd>空格</kbd></dt><dd>跳跃，按久跳得更高</dd></div>
+      <div><dt><kbd>Shift</kbd> 或 <kbd>J</kbd></dt><dd>切换蓝光和橙光</dd></div>
+    </dl>
+    <dl class="keys" id="keys-touch" hidden>
+      <div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>移动</dd></div>
+      <div><dt><kbd>跳</kbd></dt><dd>跳跃，按久跳得更高</dd></div>
+      <div><dt><kbd>换色</kbd></dt><dd>切换蓝光和橙光</dd></div>
+    </dl>
+    <button id="start" class="main" autofocus type="button">开始第 1 关</button>
+  </div>
+</main>
+
+<section id="result" class="screen" hidden>
+  <div class="panel">
+    <h2>晨间森林亮起来了</h2>
+    <p id="score"></p>
+    <p id="hint"></p>
+    <button id="again" class="main" type="button">再玩一次</button>
+  </div>
+</section>
+
+<script src="src/physics.js"></script>
+<script src="src/level1.js"></script>
+<script src="src/art.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/game.js"></script>
+</body>
+</html>
