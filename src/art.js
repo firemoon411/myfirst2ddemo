@@ -4,6 +4,7 @@
 const COLORS = {
   blue: { main: '#2b74dd', deep: '#1c55ab', light: '#a9d4ff' },
   orange: { main: '#f58a1f', deep: '#c8610a', light: '#ffd49a' },
+  torch: { main: '#ffd23f', deep: '#dd9a14', light: '#fff3b8' },
   ink: '#17392f',
   paper: '#fff8e4',
   lamp: '#ffe14d',
@@ -238,7 +239,7 @@ function drawSign(g, sign, touch, font) {
 }
 
 // ---------- 小狐狸 ----------
-// pose: { facing, vx, vy, grounded, run（跑步相位）, squash, time, color, scarf: [{x, y}...] 相对脚底的世界偏移 }
+// pose: { facing, vx, vy, grounded, run（跑步相位）, squash, time, color, scarf: [{x, y}...] 相对脚底的世界偏移, aim（有值时拿手电筒，否则提灯笼） }
 function drawFox(g, x, y, pose) {
   const c = COLORS[pose.color];
   const FUR = '#d9512c';
@@ -251,10 +252,13 @@ function drawFox(g, x, y, pose) {
   // 灯笼的光圈，放在身后
   const lx = x + pose.facing * 45;
   const ly = y - 34 - bob;
-  g.fillStyle = c.main;
-  g.globalAlpha = 0.16; circle(g, lx, ly, 74 + 3 * Math.sin(pose.time * 3));
-  g.globalAlpha = 0.22; circle(g, lx, ly, 46);
-  g.globalAlpha = 1;
+  const torch = pose.aim !== undefined;
+  if (!torch) {
+    g.fillStyle = c.main;
+    g.globalAlpha = 0.16; circle(g, lx, ly, 74 + 3 * Math.sin(pose.time * 3));
+    g.globalAlpha = 0.22; circle(g, lx, ly, 46);
+    g.globalAlpha = 1;
+  }
 
   g.save();
   g.translate(x, y);
@@ -323,6 +327,12 @@ function drawFox(g, x, y, pose) {
   g.fillStyle = c.main;
   roundRect(g, -20, -51, 39, 13, 6.5); g.fill();
 
+  if (torch) {
+    g.restore();
+    drawTorch(g, x, y - 36 - bob, pose.aim, DARK);
+    return;
+  }
+
   // 手和灯笼
   g.strokeStyle = DARK;
   g.lineWidth = 8;
@@ -340,5 +350,21 @@ function drawFox(g, x, y, pose) {
   ellipse(g, 0, 21, 14, 12.5);
   g.fillStyle = c.light;
   ellipse(g, 0, 21, 6, 12);
+  g.restore();
+}
+
+function drawTorch(g, x, y, aim, arm) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(aim);
+  g.strokeStyle = arm;
+  g.lineWidth = 8;
+  g.beginPath(); g.moveTo(6, 0); g.lineTo(24, 0); g.stroke();
+  g.fillStyle = '#e2574c';
+  roundRect(g, 18, -6, 24, 12, 4); g.fill();
+  g.fillStyle = '#b53a3f';
+  poly(g, [[40, -6], [52, -12], [52, 12], [40, 6]]);
+  g.fillStyle = '#fffbe9';
+  ellipse(g, 53, 0, 4, 11);
   g.restore();
 }

@@ -32,6 +32,7 @@ const Sound = {
       this.note(a, a, 0.09, 0, 'triangle');
       this.note(b, b, 0.16, 0.07, 'triangle');
     }
+    if (event === 'road') this.note(880, 1175, 0.12, 0, 'sine', 0.035);
     if (event === 'die') this.note(330, 110, 0.35, 0, 'triangle');
     if (event === 'firefly') [784, 988, 1319].forEach((f, i) => this.note(f, f, 0.22, i * 0.08));
     if (event === 'lamp') [523, 659, 784].forEach((f, i) => this.note(f, f, 0.4, i * 0.1));

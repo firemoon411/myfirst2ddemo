@@ -26,11 +26,13 @@ const BODY_H = 64;
 function createWorld(level) {
   return {
     level,
-    color: BLUE,
+    color: level.flashlight ? 'torch' : BLUE,
     player: {
       x: level.start.x, y: level.start.y, vx: 0, vy: 0, facing: 1,
       grounded: true, coyote: 0, buffer: 0, jumping: false, dead: 0,
     },
+    aim: 0,                                      // 手电筒方向（弧度，0 朝右，负数朝上）
+    glow: (level.tiles || []).map(() => 0),      // 每块光路砖还能站多少秒
     ghosts: new Set(),   // 换色时正好与玩家重叠的墙，等玩家离开后才变实
     lit: new Set(),
     found: new Set(),
@@ -75,10 +77,11 @@ function respawn(world) {
     grounded: true, coyote: 0, buffer: 0, jumping: false, dead: 0,
   });
   world.ghosts.clear();
+  world.glow.fill(0);
   world.events.push('respawn');
 }
 
-// input: { dir: -1|0|1, jump: 是否按住, jumpPressed: 本步刚按下, switchPressed: 本步刚按下 }
+// input: { dir: -1|0|1, jump: 是否按住, jumpPressed: 本步刚按下, switchPressed: 本步刚按下, aim: 手电筒方向 }
 function stepWorld(world, input) {
   const p = world.player;
   const { level } = world;
@@ -91,7 +94,11 @@ function stepWorld(world, input) {
   }
   if (!world.won) {
     world.time += dt;
-    if (input.switchPressed) toggleColor(world);
+    if (input.switchPressed && !level.flashlight) toggleColor(world);
+  }
+  if (level.flashlight) {
+    world.aim = input.aim;
+    updateLight(world, dt);
   }
   const dir = world.won ? 0 : input.dir;
 
@@ -146,7 +153,8 @@ function stepWorld(world, input) {
   }
   // 平台都是单向的：可以从下面跳穿，只有从上方落下才会站住
   if (p.vy >= 0) {
-    for (const r of level.platforms) {
+    const roads = (level.tiles || []).filter((_, i) => world.glow[i] > 0);
+    for (const r of level.platforms.concat(roads)) {
       if (r.color && r.color !== world.color) continue;
       if (p.x + HALF_W <= r.x || p.x - HALF_W >= r.x + r.w) continue;
       if (oldY <= r.y && p.y >= r.y) {
