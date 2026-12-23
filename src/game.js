@@ -7,8 +7,13 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEW_H = 900;      // 镜头高度（世界像素）
 const MIN_VIEW_W = 900;  // 竖屏时至少能看到这么宽
 
+const LEVELS = [LEVEL_1, LEVEL_2];
+let level = LEVEL_1;
+// 黑暗层单独一张画布，手电筒的光在上面挖洞
+const dark = document.createElement('canvas').getContext('2d');
+
 const game = {
-  world: createWorld(LEVEL_1),
+  world: createWorld(level),
   playing: false,
   touch: matchMedia('(pointer: coarse)').matches,
   time: 0,
@@ -21,6 +26,8 @@ const game = {
   scarf: [],
   sparks: [],
   rings: [],
+  look: 1,         // 画面上小狐狸朝哪边；拿手电筒时跟着光走
+  lastRoad: 0,
 };
 
 // ---------- 输入 ----------
@@ -29,6 +36,7 @@ const KEYS = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Space: 'jump', ArrowUp: 'jump', KeyW: 'jump',
   ShiftLeft: 'switch', ShiftRight: 'switch', KeyJ: 'switch',
+  KeyQ: 'aimUp', KeyE: 'aimDown',
 };
 const held = new Set();         // 正按着的键或触屏按钮
 const pressed = new Set();      // 自上一步以来刚按下的动作
@@ -70,6 +78,40 @@ addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch' && !game.touch) { game.touch = true; showControls(); }
 });
 
+// 手电筒瞄准，三种方式，用哪种就切到哪种：
+// keys 跟着面朝方向，Q/E 调高低；mouse 指向光标；point 锁定手指点过的位置
+const aim = { mode: 'keys', tilt: 0.05, sx: 0, sy: 0, x: 0, y: 0 };
+const toWorld = (cx, cy) => ({
+  x: game.view.x + (cx * canvas.width) / innerWidth / game.scale,
+  y: game.view.y + (cy * canvas.height) / innerHeight / game.scale,
+});
+addEventListener('pointermove', (e) => {
+  if (!game.playing || e.pointerType === 'touch') return;
+  Object.assign(aim, { mode: 'mouse', sx: e.clientX, sy: e.clientY });
+});
+for (const type of ['pointerdown', 'pointermove']) {
+  canvas.addEventListener(type, (e) => {
+    if (game.playing && e.pointerType === 'touch') Object.assign(aim, { mode: 'point' }, toWorld(e.clientX, e.clientY));
+  });
+}
+
+function readAim() {
+  const p = game.world.player;
+  const turn = (isHeld('aimDown') ? 1 : 0) - (isHeld('aimUp') ? 1 : 0);
+  if (turn) {
+    if (aim.mode !== 'keys') Object.assign(aim, { mode: 'keys', tilt: 0.05 });
+    aim.tilt = Math.max(-1.5, Math.min(1.5, aim.tilt + turn * 2.4 * TUNING.step));
+  }
+  // 走过了点过的位置，就恢复朝前照
+  if (aim.mode === 'point' && ((aim.x - p.x) * Math.sign(p.vx) < -140 || Math.hypot(aim.x - p.x, aim.y - p.y) > 1600)) {
+    Object.assign(aim, { mode: 'keys', tilt: 0.05 });
+  }
+  if (aim.mode === 'keys') return p.facing > 0 ? aim.tilt : Math.PI - aim.tilt;
+  const t = aim.mode === 'mouse' ? toWorld(aim.sx, aim.sy) : aim;
+  const o = torchOrigin(p);
+  return Math.atan2(t.y - o.y, t.x - o.x);
+}
+
 function readInput() {
   const l = isHeld('left');
   const r = isHeld('right');
@@ -78,6 +120,7 @@ function readInput() {
     jump: isHeld('jump'),
     jumpPressed: pressed.has('jump'),
     switchPressed: pressed.has('switch'),
+    aim: readAim(),
   };
   pressed.clear();
   return input;
@@ -86,20 +129,25 @@ function readInput() {
 // ---------- 界面 ----------
 function showControls() {
   $('touch').hidden = !(game.touch && game.playing);
+  $('t-switch').hidden = !!level.flashlight;
+  canvas.classList.toggle('aiming', !!level.flashlight && game.playing);
   $('keys-touch').hidden = !game.touch;
   $('keys-board').hidden = game.touch;
 }
 
 function updateHud() {
   const n = game.world.found.size;
-  $('flies').innerHTML = `${LEVEL_1.fireflies.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}<span>萤火虫 ${n}/${LEVEL_1.fireflies.length}</span>`;
+  $('flies').innerHTML = `${level.fireflies.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}<span>萤火虫 ${n}/${level.fireflies.length}</span>`;
   $('t-switch').classList.toggle('orange', game.world.color === ORANGE);
 }
 
-function begin() {
+function begin(index) {
+  level = LEVELS[index];
+  bareSpots = findBareSpots();
+  Object.assign(aim, { mode: 'keys', tilt: 0.05 });
   Sound.unlock();
   releaseAll();
-  Object.assign(game, { world: createWorld(LEVEL_1), playing: true, sparks: [], rings: [], squash: 0 });
+  Object.assign(game, { world: createWorld(level), playing: true, sparks: [], rings: [], squash: 0, look: 1, dawn: level.flashlight ? 0 : 0.15 });
   game.prev = { x: game.world.player.x, y: game.world.player.y };
   resetScarf();
   $('title').hidden = true;
@@ -120,17 +168,24 @@ function showResult() {
   const { world } = game;
   const s = Math.round(world.time);
   const n = world.found.size;
-  const total = LEVEL_1.fireflies.length;
+  const total = level.fireflies.length;
+  const next = LEVELS[LEVELS.indexOf(level) + 1];
+  $('result-title').textContent = level.flashlight ? '老宅来电了' : `${level.name}亮起来了`;
+  $('next').hidden = !next;
+  $('first').hidden = !!next;
   $('score').textContent = `用时 ${Math.floor(s / 60)} 分 ${s % 60} 秒，萤火虫 ${n}/${total}，重来 ${world.falls} 次。`;
   $('hint').textContent = n === total ? '萤火虫都找齐了，太棒了！' : `还有 ${total - n} 只萤火虫藏在岔路上，抬头或低头找找看。`;
   game.playing = false;
   $('result').hidden = false;
   showControls();
-  $('again').focus();
+  (next ? $('next') : $('again')).focus();
 }
 
-$('start').addEventListener('click', begin);
-$('again').addEventListener('click', begin);
+$('start-1').addEventListener('click', () => begin(0));
+$('start-2').addEventListener('click', () => begin(1));
+$('again').addEventListener('click', () => begin(LEVELS.indexOf(level)));
+$('next').addEventListener('click', () => begin(LEVELS.indexOf(level) + 1));
+$('first').addEventListener('click', () => begin(0));
 $('retry').addEventListener('click', (e) => { e.currentTarget.blur(); retry(); });
 $('sound').addEventListener('click', (e) => {
   Sound.on = !Sound.on;
@@ -153,9 +208,15 @@ function handleEvents() {
   const { world } = game;
   const p = world.player;
   for (const ev of world.events) {
+    if (ev === 'road') {
+      // 扫光时会连续照亮很多砖，声音隔一会儿才响一次
+      if (game.time - game.lastRoad > 0.25) Sound.play(ev);
+      game.lastRoad = game.time;
+      continue;
+    }
     Sound.play(ev, world.color);
     if (ev === 'jump') game.squash = -0.16;
-    if (ev === 'land') { game.squash = 0.2; burst(p.x, p.y - 2, '#b9dba0', 6, 90); }
+    if (ev === 'land') { game.squash = 0.2; burst(p.x, p.y - 2, level.flashlight ? '#cdb8ff' : '#b9dba0', 6, 90); }
     if (ev === 'switch') {
       if (!calm.matches) game.rings.push({ x: p.x + p.facing * 45, y: p.y - 34, life: 1, color: COLORS[world.color].main });
       updateHud();
@@ -164,14 +225,14 @@ function handleEvents() {
     if (ev === 'respawn') { game.prev = { x: p.x, y: p.y }; resetScarf(); }
     if (ev === 'firefly') { burst(p.x, p.y - 40, COLORS.lamp, 16, 260); updateHud(); }
     if (ev === 'lamp') burst(p.x, p.y - 128, COLORS.lamp, 14, 240);
-    if (ev === 'win') { burst(LEVEL_1.goal.x, LEVEL_1.goal.y - 222, COLORS.lamp, 34, 460); setTimeout(showResult, 1700); }
+    if (ev === 'win') { burst(level.goal.x, level.goal.y - 222, COLORS.lamp, 34, 460); setTimeout(showResult, 1700); }
   }
   world.events.length = 0;
 }
 
 function resetScarf() {
   const p = game.world.player;
-  game.scarf = [1, 2, 3, 4].map((i) => ({ x: p.x - p.facing * i * 9, y: p.y - 45 + i * 4 }));
+  game.scarf = [1, 2, 3, 4].map((i) => ({ x: p.x - game.look * i * 9, y: p.y - 45 + i * 4 }));
 }
 
 function animate(dt) {
@@ -179,14 +240,16 @@ function animate(dt) {
   game.time += dt;
   if (p.grounded) game.run += Math.abs(p.vx) * dt * 0.042;
   game.squash *= Math.exp(-dt * 13);
-  const goal = game.world.won ? 1 : 0.15 + 0.6 * (game.world.lit.size / LEVEL_1.lamps.length);
+  if (!level.flashlight) game.look = p.facing;
+  else if (Math.abs(Math.cos(game.world.aim)) > 0.15) game.look = Math.sign(Math.cos(game.world.aim));
+  const goal = game.world.won ? 1 : level.flashlight ? 0 : 0.15 + 0.6 * (game.world.lit.size / level.lamps.length);
   game.dawn += (goal - game.dawn) * (1 - Math.exp(-dt * 1.5));
 
   // 围巾：每一节追着前一节，保持固定间距
-  let ax = p.x - p.facing * 8;
+  let ax = p.x - game.look * 8;
   let ay = p.y - 46;
   for (const s of game.scarf) {
-    s.x += (-p.facing * 26 + (calm.matches ? 0 : Math.sin(game.time * 7 + ax * 0.05) * 14)) * dt;
+    s.x += (-game.look * 26 + (calm.matches ? 0 : Math.sin(game.time * 7 + ax * 0.05) * 14)) * dt;
     s.y += 85 * dt;
     const d = Math.hypot(s.x - ax, s.y - ay) || 1;
     if (d > 10) { s.x = ax + ((s.x - ax) / d) * 10; s.y = ay + ((s.y - ay) / d) * 10; }
@@ -199,15 +262,18 @@ function animate(dt) {
 }
 
 // ---------- 镜头与绘制 ----------
-const BARE_SPOTS = [
-  ...LEVEL_1.thorns, ...LEVEL_1.walls,
-  ...[...LEVEL_1.signs, ...LEVEL_1.lamps].map((o) => ({ x: o.x, w: 0 })),
+const findBareSpots = () => [
+  ...level.thorns, ...level.walls,
+  ...[...level.signs, ...level.lamps].map((o) => ({ x: o.x, w: 0 })),
 ];
+let bareSpots = findBareSpots();
 
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   canvas.width = Math.round(innerWidth * dpr);
   canvas.height = Math.round(innerHeight * dpr);
+  dark.canvas.width = canvas.width;
+  dark.canvas.height = canvas.height;
   game.scale = Math.min(canvas.height / VIEW_H, canvas.width / MIN_VIEW_W);
   game.view.w = canvas.width / game.scale;
   game.view.h = canvas.height / game.scale;
@@ -219,36 +285,86 @@ function moveCamera(k) {
   const clamp = (v, lo, hi) => (hi < lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
   // 标题画面时把小狐狸放在右侧，给面板让位
   const wide = innerWidth > 900;
+  // 拿手电筒时镜头往光照的方向多看一点
+  const ahead = level.flashlight ? Math.cos(game.world.aim) * 170 : p.facing * 90;
   const tx = game.playing || game.world.won
-    ? clamp(p.x + p.facing * 90 - view.w / 2, 0, LEVEL_1.width - view.w)
+    ? clamp(p.x + ahead - view.w / 2, 0, level.width - view.w)
     : wide ? p.x - view.w * 0.68 : p.x - view.w / 2;
-  const ty = clamp(p.y - view.h * 0.6, -200, LEVEL_1.height - view.h);
+  const lift = level.flashlight ? Math.sin(game.world.aim) * 110 : 0;
+  const ty = clamp(p.y + lift - view.h * 0.6, -200, level.height - view.h);
   view.x += (tx - view.x) * k;
   view.y += (ty - view.y) * k;
+}
+
+const visible = (r) => r.x < game.view.x + game.view.w + 60 && r.x + r.w > game.view.x - 60;
+const near = (o, m = 330) => o.x > game.view.x - m && o.x < game.view.x + game.view.w + m;
+
+function drawForestScene() {
+  const { world, view, time } = game;
+  drawBackdrop(g, view, game.dawn, level.height);
+
+  // 标题画面左侧超出地图，用地面补上
+  if (view.x < 0) drawGround(g, { x: -2400, y: 1200, w: 2402, h: 400 }, false);
+  if (near(level.goal, 500)) drawGoal(g, level.goal.x, level.goal.y, world.won, time);
+  level.thorns.filter(visible).forEach((t) => drawThorns(g, t));
+  for (const r of level.grounds.filter(visible)) {
+    drawPlants(g, r, bareSpots);
+    drawGround(g, r, r.y + r.h < level.height);
+  }
+  level.signs.filter((s) => near(s)).forEach((s) => drawSign(g, s, game.touch, FONT));
+  level.lamps.forEach((l, i) => { if (near(l)) drawLamp(g, l.x, l.y, world.lit.has(i), time); });
+  level.platforms.filter(visible).forEach((q) => drawPlatform(g, q, q.color === world.color));
+  level.walls.filter(visible).forEach((w) => drawColorBlock(g, w.x, w.y, w.w, w.h, w.color, w.color === world.color, 14));
+  level.fireflies.forEach((f, i) => { if (!world.found.has(i) && near(f)) drawFirefly(g, f.x, f.y, time); });
+}
+
+function drawIndoorScene(x, y) {
+  const { world, view, time } = game;
+  const grounds = level.grounds.filter(visible);
+  const lampOn = (i) => world.lit.has(i) || world.won;
+
+  // 开着灯的样子
+  drawInterior(g, view, level);
+  grounds.forEach((r) => drawWoodBlock(g, r));
+  level.platforms.filter(visible).forEach((q) => drawPlatform(g, q));
+
+  // 盖上黑暗，再用光挖开
+  const o = torchOrigin({ x, y });
+  const on = !world.player.dead;
+  const wide = on ? beamShapes(level, o, world.aim, LIGHT.halfAngle) : [];
+  const core = on ? beamShapes(level, o, world.aim, LIGHT.halfAngle * 0.72) : [];
+  const circles = level.lamps.filter((l, i) => lampOn(i) && near(l)).map((l) => ({ x: l.x, y: l.y - 110, r: 170 }));
+  if (on) circles.push({ x: o.x, y: o.y, r: 88 });
+  drawDarkness(dark, view, game.scale, { wide, core, circles, strength: 1 - game.dawn });
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(dark.canvas, 0, 0);
+  g.setTransform(game.scale, 0, 0, game.scale, -view.x * game.scale, -view.y * game.scale);
+  g.fillStyle = `rgba(255,232,140,${0.13 * (1 - game.dawn)})`;
+  fillShapes(g, wide);
+
+  // 黑暗里也要看得见的东西
+  g.globalAlpha = 0.75 * (1 - game.dawn);
+  grounds.forEach((r) => drawFloorEdge(g, r));
+  level.platforms.filter(visible).forEach((q) => drawFloorEdge(g, q));
+  g.globalAlpha = 1;
+  if (near(level.goal, 500)) drawChandelier(g, level.goal.x, level.goal.y, world.won, 60);
+  level.mirrors.forEach((m) => { if (near({ x: m.x1 })) drawMirror(g, m, time); });
+  level.thorns.filter(visible).forEach((t) => drawGlass(g, t));
+  level.signs.filter((s) => near(s)).forEach((s) => drawSign(g, s, game.touch, FONT));
+  level.lamps.forEach((l, i) => { if (near(l)) drawFloorLamp(g, l.x, l.y, lampOn(i)); });
+  level.tiles.forEach((q, i) => { if (visible(q)) drawRoadTile(g, q, world.glow[i], time); });
+  level.fireflies.forEach((f, i) => { if (!world.found.has(i) && near(f)) drawFirefly(g, f.x, f.y, time); });
 }
 
 function render(alpha) {
   const { world, view, time } = game;
   const p = world.player;
   g.setTransform(game.scale, 0, 0, game.scale, -view.x * game.scale, -view.y * game.scale);
-  drawBackdrop(g, view, game.dawn, LEVEL_1.height);
-
-  const visible = (r) => r.x < view.x + view.w + 60 && r.x + r.w > view.x - 60;
-  const near = (o, m = 330) => o.x > view.x - m && o.x < view.x + view.w + m;
-
-  // 标题画面左侧超出地图，用地面补上
-  if (view.x < 0) drawGround(g, { x: -2400, y: 1200, w: 2402, h: 400 }, false);
-  if (near(LEVEL_1.goal, 500)) drawGoal(g, LEVEL_1.goal.x, LEVEL_1.goal.y, world.won, time);
-  LEVEL_1.thorns.filter(visible).forEach((t) => drawThorns(g, t));
-  for (const r of LEVEL_1.grounds.filter(visible)) {
-    drawPlants(g, r, BARE_SPOTS);
-    drawGround(g, r, r.y + r.h < LEVEL_1.height);
-  }
-  LEVEL_1.signs.filter((s) => near(s)).forEach((s) => drawSign(g, s, game.touch, FONT));
-  LEVEL_1.lamps.forEach((l, i) => { if (near(l)) drawLamp(g, l.x, l.y, world.lit.has(i), time); });
-  LEVEL_1.platforms.filter(visible).forEach((q) => drawPlatform(g, q, q.color === world.color));
-  LEVEL_1.walls.filter(visible).forEach((w) => drawColorBlock(g, w.x, w.y, w.w, w.h, w.color, w.color === world.color, 14));
-  LEVEL_1.fireflies.forEach((f, i) => { if (!world.found.has(i) && near(f)) drawFirefly(g, f.x, f.y, time); });
+  // 小狐狸在两步物理之间的平滑位置
+  const x = game.prev.x + (p.x - game.prev.x) * alpha;
+  const y = game.prev.y + (p.y - game.prev.y) * alpha;
+  if (level.flashlight) drawIndoorScene(x, y);
+  else drawForestScene();
 
   for (const r of game.rings) {
     g.strokeStyle = r.color;
@@ -259,10 +375,8 @@ function render(alpha) {
   g.globalAlpha = 1;
 
   if (!p.dead) {
-    const x = game.prev.x + (p.x - game.prev.x) * alpha;
-    const y = game.prev.y + (p.y - game.prev.y) * alpha;
     drawFox(g, x, y, {
-      facing: p.facing, vx: p.vx, vy: p.vy, grounded: p.grounded, color: world.color,
+      facing: game.look, aim: level.flashlight ? world.aim : undefined, vx: p.vx, vy: p.vy, grounded: p.grounded, color: world.color,
       run: game.run, squash: game.squash, time,
       scarf: game.scarf.map((s) => ({ x: s.x - p.x, y: s.y - p.y })),
     });
