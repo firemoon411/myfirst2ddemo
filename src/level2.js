@@ -3,6 +3,7 @@
 
 const LEVEL_2 = {
   name: '停电的老宅',
+  doneText: '老宅来电了',
   flashlight: true,
   width: 7400,
   height: 1400,
