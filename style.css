@@ -14,7 +14,7 @@ button:hover { background: #fff; }
 button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
 #hud { position: fixed; inset: 16px 16px auto; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
-#flies { display: flex; gap: 8px; align-items: center; background: var(--ink); color: var(--paper); border-radius: 12px; min-height: 44px; padding: 0 16px; font-weight: 600; }
+#flies, #floor { display: flex; gap: 8px; align-items: center; background: var(--ink); color: var(--paper); border-radius: 12px; min-height: 44px; padding: 0 16px; font-weight: 600; }
 #flies i { width: 16px; height: 16px; border-radius: 50%; background: #4a6d60; }
 #flies i.on { background: #ffe14d; }
 .tools { display: flex; gap: 8px; pointer-events: auto; }
@@ -33,6 +33,8 @@ kbd { font: inherit; font-weight: 600; display: inline-block; background: var(--
 .main:hover { background: #ffa23f; }
 .main.night { background: #3b2a63; color: #ffe14d; }
 .main.night:hover { background: #4b377a; }
+.main.dusk { background: #b0476f; color: #fff3e0; }
+.main.dusk:hover { background: #c4557f; }
 .main.plain { background: #eadfbf; color: var(--ink); }
 .main.plain:hover { background: #dfd2ac; }
 .choices { display: grid; gap: 10px; }
@@ -43,6 +45,6 @@ kbd { font: inherit; font-weight: 600; display: inline-block; background: var(--
 #touch #t-switch { background: var(--blue); color: #fff; }
 #touch #t-switch.orange { background: var(--orange); color: #2b1503; }
 @media (max-width: 380px) { #touch button { width: 62px; height: 62px; } #touch > div { gap: 8px; } }
-@media (max-width: 600px) { .panel { padding: 24px; } h1 { font-size: 40px; } #hud { inset: 10px 10px auto; } button { padding: 0 12px; } }
+@media (max-width: 600px) { .panel { padding: 24px; } h1 { font-size: 40px; } #hud { inset: 10px 10px auto; font-size: 14px; white-space: nowrap; } #hud .tools:first-child { flex-direction: column; } #flies, #floor { padding: 0 12px; } button { padding: 0 12px; } }
 @media (max-height: 520px) { .panel { padding: 18px 24px; } h1 { font-size: 32px; } .keys { margin-bottom: 12px; gap: 4px; } p { margin-bottom: 8px; } }
 @media (max-height: 520px) { .choices { grid-template-columns: 1fr 1fr; } .main { min-height: 48px; padding: 0 8px; font-size: 16px; } }

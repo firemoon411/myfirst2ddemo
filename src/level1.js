@@ -3,6 +3,7 @@
 
 const LEVEL_1 = {
   name: '晨间森林',
+  doneText: '晨间森林亮起来了',
   width: 9000,
   height: 1400,
   start: { x: 160, y: 1200 },

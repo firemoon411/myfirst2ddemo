@@ -7,7 +7,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VIEW_H = 900;      // 镜头高度（世界像素）
 const MIN_VIEW_W = 900;  // 竖屏时至少能看到这么宽
 
-const LEVELS = [LEVEL_1, LEVEL_2];
+const LEVELS = [LEVEL_1, LEVEL_2, LEVEL_3];
 let level = LEVEL_1;
 // 黑暗层单独一张画布，手电筒的光在上面挖洞
 const dark = document.createElement('canvas').getContext('2d');
@@ -28,6 +28,7 @@ const game = {
   rings: [],
   look: 1,         // 画面上小狐狸朝哪边；拿手电筒时跟着光走
   lastRoad: 0,
+  floor: 0,        // 界面上正显示的楼层
 };
 
 // ---------- 输入 ----------
@@ -135,9 +136,18 @@ function showControls() {
   $('keys-board').hidden = game.touch;
 }
 
+// 爬塔时在第几层；其他关卡为 0
+function currentFloor() {
+  const { player: p } = game.world;
+  return level.floors ? Math.max(1, level.floors.filter((y) => p.y <= y + 1).length) : 0;
+}
+
 function updateHud() {
   const n = game.world.found.size;
   $('flies').innerHTML = `${level.fireflies.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}<span>萤火虫 ${n}/${level.fireflies.length}</span>`;
+  const floor = currentFloor();
+  $('floor').hidden = !floor;
+  $('floor').textContent = floor === level.floors?.length ? '塔顶' : `第 ${floor} 层`;
   $('t-switch').classList.toggle('orange', game.world.color === ORANGE);
 }
 
@@ -170,7 +180,7 @@ function showResult() {
   const n = world.found.size;
   const total = level.fireflies.length;
   const next = LEVELS[LEVELS.indexOf(level) + 1];
-  $('result-title').textContent = level.flashlight ? '老宅来电了' : `${level.name}亮起来了`;
+  $('result-title').textContent = level.doneText;
   $('next').hidden = !next;
   $('first').hidden = !!next;
   $('score').textContent = `用时 ${Math.floor(s / 60)} 分 ${s % 60} 秒，萤火虫 ${n}/${total}，重来 ${world.falls} 次。`;
@@ -183,6 +193,7 @@ function showResult() {
 
 $('start-1').addEventListener('click', () => begin(0));
 $('start-2').addEventListener('click', () => begin(1));
+$('start-3').addEventListener('click', () => begin(2));
 $('again').addEventListener('click', () => begin(LEVELS.indexOf(level)));
 $('next').addEventListener('click', () => begin(LEVELS.indexOf(level) + 1));
 $('first').addEventListener('click', () => begin(0));
@@ -216,7 +227,7 @@ function handleEvents() {
     }
     Sound.play(ev, world.color);
     if (ev === 'jump') game.squash = -0.16;
-    if (ev === 'land') { game.squash = 0.2; burst(p.x, p.y - 2, level.flashlight ? '#cdb8ff' : '#b9dba0', 6, 90); }
+    if (ev === 'land') { game.squash = 0.2; burst(p.x, p.y - 2, level.flashlight ? '#cdb8ff' : level.tower ? '#e9dcea' : '#b9dba0', 6, 90); }
     if (ev === 'switch') {
       if (!calm.matches) game.rings.push({ x: p.x + p.facing * 45, y: p.y - 34, life: 1, color: COLORS[world.color].main });
       updateHud();
@@ -228,6 +239,7 @@ function handleEvents() {
     if (ev === 'win') { burst(level.goal.x, level.goal.y - 222, COLORS.lamp, 34, 460); setTimeout(showResult, 1700); }
   }
   world.events.length = 0;
+  if (level.floors && currentFloor() !== game.floor) { game.floor = currentFloor(); updateHud(); }
 }
 
 function resetScarf() {
@@ -356,6 +368,34 @@ function drawIndoorScene(x, y) {
   level.fireflies.forEach((f, i) => { if (!world.found.has(i) && near(f)) drawFirefly(g, f.x, f.y, time); });
 }
 
+function drawTowerScene(alpha) {
+  const { world, view, time } = game;
+  const inView = (r, h = 60) => r.y < view.y + view.h + 60 && r.y + h > view.y - 60;
+  const seen = (o) => inView({ y: o.y - 460 }, 520);   // 有高度的东西，(x, y) 是它的底部
+  const solid = (o) => !o.color || o.color === world.color;
+
+  drawTowerSky(g, view, level, time);
+  if (inView({ y: level.floors.at(-1) }, 100)) drawBattlements(g, level);
+  drawTowerInside(g, view, level);
+  if (seen(level.start)) drawTowerDoor(g, level.start.x, level.start.y);
+  if (seen(level.goal)) drawBeacon(g, level.goal.x, level.goal.y, world.won, time);
+  level.thorns.filter((t) => inView(t)).forEach((t) => drawThorns(g, t));
+  // 塔底外面的地面
+  if (view.x < 0) drawGround(g, { x: view.x - 60, y: level.start.y, w: view.w + 120, h: 400 }, false);
+  level.grounds.filter((r) => inView(r, r.h)).forEach((r) => drawStone(g, r));
+  level.movers.forEach((m) => { if (inView({ y: Math.min(m.y, m.y + m.dy) }, Math.abs(m.dy) + 40)) drawTrack(g, m); });
+  level.signs.filter(seen).forEach((s) => drawSign(g, s, game.touch, FONT));
+  level.lamps.forEach((l, i) => { if (seen(l)) drawLamp(g, l.x, l.y, world.lit.has(i), time); });
+  level.platforms.filter((q) => inView(q)).forEach((q) => (q.color ? drawPlatform(g, q, solid(q)) : drawShelf(g, q)));
+  level.crumblers.forEach((c, i) => { if (inView(c, 400)) drawCrumbler(g, c, world.crumble[i], solid(c), time); });
+  level.movers.forEach((m, i) => {
+    const s = world.movers[i];
+    if (inView(s)) drawMover(g, m, s.px + (s.x - s.px) * alpha, s.py + (s.y - s.py) * alpha, solid(m));
+  });
+  level.walls.filter((w) => inView(w, w.h)).forEach((w) => drawColorBlock(g, w.x, w.y, w.w, w.h, w.color, solid(w), 14));
+  level.fireflies.forEach((f, i) => { if (!world.found.has(i) && inView(f)) drawFirefly(g, f.x, f.y, time); });
+}
+
 function render(alpha) {
   const { world, view, time } = game;
   const p = world.player;
@@ -364,6 +404,7 @@ function render(alpha) {
   const x = game.prev.x + (p.x - game.prev.x) * alpha;
   const y = game.prev.y + (p.y - game.prev.y) * alpha;
   if (level.flashlight) drawIndoorScene(x, y);
+  else if (level.tower) drawTowerScene(alpha);
   else drawForestScene();
 
   for (const r of game.rings) {
@@ -404,7 +445,7 @@ function frame(now) {
   }
   animate(dt);
   moveCamera(1 - Math.exp(-dt * 6));
-  render(left / TUNING.step);
+  render(game.playing ? left / TUNING.step : 1);
   requestAnimationFrame(frame);
 }
 
